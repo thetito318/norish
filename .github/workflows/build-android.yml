@@ -3,7 +3,7 @@ name: Build Norish Android APK
 # Builds the official Norish mobile app (apps/mobile) for Android from the
 # upstream repo at the tag you choose. Run it from the Actions tab.
 # The app only connects to a server on the same minor version, so pick the
-# tag that matches your server (server v0.27.x -> app v0.27.0-beta).
+# tag that matches your server (server v0.28.x -> app v0.28.0-beta).
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
       ref:
         description: "Norish tag or branch to build (match your server version)"
         required: true
-        default: "v0.27.0-beta"
+        default: "v0.28.0-beta"
 
 permissions:
   contents: write # to attach the APK to a release in this fork
