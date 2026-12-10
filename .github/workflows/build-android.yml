@@ -1,0 +1,82 @@
+name: Build Norish Android APK
+
+# Builds the official Norish mobile app (apps/mobile) for Android from the
+# upstream repo at the tag you choose. Run it from the Actions tab.
+# The app only connects to a server on the same minor version, so pick the
+# tag that matches your server (server v0.27.x -> app v0.27.0-beta).
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Norish tag or branch to build (match your server version)"
+        required: true
+        default: "v0.27.0-beta"
+
+permissions:
+  contents: write # to attach the APK to a release in this fork
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out Norish ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          repository: norish-recipes/norish
+          ref: ${{ inputs.ref }}
+
+      - uses: pnpm/action-setup@v4 # version comes from packageManager in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter "@norish/mobile..."
+
+      - name: Build shared workspace packages
+        run: pnpm exec turbo run build --filter="@norish/mobile^..."
+
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Build release APK
+        working-directory: apps/mobile/android
+        env:
+          NODE_ENV: production
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Name the APK
+        id: apk
+        run: |
+          name="norish-${{ inputs.ref }}.apk"
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}
+
+      - name: Attach to a release in this fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-${{ inputs.ref }}"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                 --title "Norish Android ${{ inputs.ref }}" --notes "Unofficial Android build of the Norish mobile app from upstream ${{ inputs.ref }}." --prerelease
+          gh release upload "$tag" "${{ steps.apk.outputs.name }}" -R "$GITHUB_REPOSITORY" --clobber
